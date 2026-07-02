@@ -1,7 +1,9 @@
 import time
 from pathlib import Path
 
+import cv2
 import mss
+import numpy as np
 from PIL import Image
 
 
@@ -12,22 +14,33 @@ class ScreenCapture:
         self.save_dir = Path("images")
         self.save_dir.mkdir(exist_ok=True)
 
+        self.sct = mss.mss()
+
+        self.monitor = self.sct.monitors[1]
+
     def capture(self):
 
-        with mss.mss() as sct:
+        screenshot = self.sct.grab(self.monitor)
 
-            monitor = sct.monitors[1]
+        pil_image = Image.frombytes(
+            "RGB",
+            screenshot.size,
+            screenshot.rgb
+        )
 
-            screenshot = sct.grab(monitor)
+        cv_image = np.array(screenshot)
 
-            image = Image.frombytes(
-                "RGB",
-                screenshot.size,
-                screenshot.rgb
-            )
+        cv_image = cv2.cvtColor(
+            cv_image,
+            cv2.COLOR_BGRA2BGR
+        )
 
-            filename = self.save_dir / f"{int(time.time())}.png"
+        filename = self.save_dir / f"{int(time.time())}.png"
 
-            image.save(filename)
+        pil_image.save(filename)
 
-            return filename
+        return (
+            pil_image,
+            cv_image,
+            filename
+        )
