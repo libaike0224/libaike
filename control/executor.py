@@ -3,92 +3,106 @@ import time
 
 class Executor:
     """
-    执行 Planner 生成的执行计划
+    VisionAgent v2.7 Executor (Action Engine)
+
+    作用：
+    - 执行 Planner 输出的 action list
+    - 解耦 if/elif
+    - 支持扩展 action
     """
 
-    def __init__(self, detector, mouse, logger):
-
+    def __init__(self, detector, mouse, keyboard, logger):
         self.detector = detector
         self.mouse = mouse
+        self.keyboard = keyboard
         self.log = logger
 
-    def execute(self, plan, cv_image, template_dir):
+        # Action 注册中心（核心升级点）
+        self.handlers = {
+            "click": self._execute_click,
+            "wait": self._execute_wait,
+            "type": self._execute_type,
+            "press": self._execute_press,
+            "hotkey": self._execute_hotkey,
+        }
 
+    # =========================
+    # 主入口
+    # =========================
+    def execute(self, plan, cv_image, template_dir):
         self.log.step("④ Executor 开始执行")
 
-        success = 0
-        failed = 0
-
         for step in plan:
-
             try:
+                action = step.get("action")
 
-                action = step["action"]
+                handler = self.handlers.get(action)
 
-                if action == "click":
+                if not handler:
+                    self.log.warn(f"未知动作: {action}")
+                    continue
 
-                    if self._execute_click(
-                        step,
-                        cv_image,
-                        template_dir
-                    ):
-                        success += 1
-                    else:
-                        failed += 1
-
-                elif action == "wait":
-
-                    self._execute_wait(step)
-                    success += 1
-
-                else:
-
-                    self.log.warn(f"未知动作：{action}")
-                    failed += 1
+                handler(step, cv_image, template_dir)
 
             except Exception as e:
+                self.log.error(f"执行失败: {e}")
 
-                failed += 1
-                self.log.error(f"Executor异常：{e}")
+        self.log.step("执行完成")
 
-        self.log.info(
-            f"执行完成：成功 {success}，失败 {failed}"
-        )
-
-    # ===================================
-    # Click
-    # ===================================
-
+    # =========================
+    # click
+    # =========================
     def _execute_click(self, step, cv_image, template_dir):
+        target = step.get("target")
 
-        target = step["target"]
+        template_path = f"{template_dir}/{target}.png"
 
-        self.log.info(f"执行点击：{target}")
-
-        template = f"{template_dir}/{target}.png"
-
-        position = self.detector.find(
-            cv_image,
-            template
-        )
+        position = self.detector.find(cv_image, template_path)
 
         if position is None:
+            self.log.error(f"未找到目标: {target}")
+            return
 
-            self.log.error(f"没有找到目标：{target}")
-            return False
+        self.log.info(f"点击目标: {target} -> {position}")
 
         self.mouse.move_and_click(*position)
 
-        return True
-
-    # ===================================
-    # Wait
-    # ===================================
-
-    def _execute_wait(self, step):
-
+    # =========================
+    # wait
+    # =========================
+    def _execute_wait(self, step, *_):
         seconds = step.get("seconds", 1)
 
         self.log.info(f"等待 {seconds} 秒")
 
         time.sleep(seconds)
+
+    # =========================
+    # type（键盘输入）
+    # =========================
+    def _execute_type(self, step, *_):
+        text = step.get("text", "")
+
+        self.log.info(f"输入文本: {text}")
+
+        self.keyboard.type(text)
+
+    # =========================
+    # press（单键）
+    # =========================
+    def _execute_press(self, step, *_):
+        key = step.get("key")
+
+        self.log.info(f"按键: {key}")
+
+        self.keyboard.press(key)
+
+    # =========================
+    # hotkey（组合键）
+    # =========================
+    def _execute_hotkey(self, step, *_):
+        keys = step.get("keys", [])
+
+        self.log.info(f"组合键: {keys}")
+
+        self.keyboard.hotkey(*keys)
