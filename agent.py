@@ -2,6 +2,7 @@ from vision.capture import ScreenCapture
 from vision.detector import Detector
 from control.mouse import Mouse
 from ai.brain import Brain
+from ai.planner import Planner
 from config import TEMPLATE_DIR
 from utils.logger import Logger
 
@@ -14,11 +15,12 @@ class VisionAgent:
         self.detector = Detector()
         self.mouse = Mouse()
         self.brain = Brain()
+        self.planner = Planner()
         self.log = Logger()
 
     def run(self, task):
 
-        self.log.step("VisionAgent v2.3.1 启动")
+        self.log.step("VisionAgent v2.4 启动")
         self.log.info(f"任务: {task}")
 
         # =========================
@@ -31,7 +33,7 @@ class VisionAgent:
         self.log.success(f"截图完成: {image_path}")
 
         # =========================
-        # 2. Brain决策
+        # 2. Brain 决策
         # =========================
         self.log.step("② Brain 分析")
 
@@ -40,60 +42,64 @@ class VisionAgent:
         self.log.info(f"决策: {decision}")
 
         # =========================
-        # 3. 找目标（带重试）
+        # 3. Planner 生成计划（🔥新增）
         # =========================
-        self.log.step("③ 查找目标")
+        self.log.step("③ Planner 生成执行计划")
 
-        target = decision["target"]
-        action = decision["action"]
+        plan = self.planner.create_plan(decision)
 
-        template_path = f"{TEMPLATE_DIR}/{target}.png"
+        if not plan:
 
-        position = None
-
-        # 🔥 Retry机制（关键优化）
-        for i in range(3):
-
-            self.log.info(f"尝试第 {i+1} 次识别...")
-
-            position = self.detector.find(
-                cv_image,
-                template_path
-            )
-
-            if position is not None:
-                break
-
-        if position is None:
-
-            self.log.error("未找到目标，任务终止")
+            self.log.error("没有生成执行计划")
             return
 
-        self.log.success(f"找到目标: {target} {position}")
-
         # =========================
-        # 4. 执行动作
+        # 4. 执行计划（核心升级）
         # =========================
-        self.log.step("④ 执行动作")
+        self.log.step("④ 执行计划")
 
-        try:
+        for step in plan:
 
-            if action == "click":
+            action = step["action"]
 
-                self.mouse.move_and_click(*position)
+            try:
 
-            elif action == "move":
+                # =========================
+                # click
+                # =========================
+                if action == "click":
 
-                self.mouse.move(*position)
+                    target = step["target"]
 
-            else:
+                    template_path = f"{TEMPLATE_DIR}/{target}.png"
 
-                self.log.warn("未知动作")
+                    position = self.detector.find(
+                        cv_image,
+                        template_path
+                    )
 
-        except Exception as e:
+                    if position is None:
 
-            self.log.error(f"执行失败: {e}")
-            return
+                        self.log.error(f"未找到目标: {target}")
+                        continue
+
+                    self.mouse.move_and_click(*position)
+
+                # =========================
+                # wait
+                # =========================
+                elif action == "wait":
+
+                    import time
+                    time.sleep(step.get("seconds", 1))
+
+                else:
+
+                    self.log.warn(f"未知动作: {action}")
+
+            except Exception as e:
+
+                self.log.error(f"执行失败: {e}")
 
         # =========================
         # 5. 完成
